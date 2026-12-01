@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { supabase } from '../supabase';
 import { useCustomers } from '../context/CustomerContext';
 import { generateThermalReceiptHTML, generateStoreCreditReceiptHTML } from '../utils/thermalReceipt';
+import { ItemDiscount } from '../hooks/usePOSCart';
 
 interface ReturnItem {
   id: string;
@@ -20,9 +21,26 @@ interface ExchangeCartItem {
   productName: string;
   size?: string;
   color?: string;
-  price: number;
+  price: number;        // original catalog price — never mutated
+  discount?: ItemDiscount;
   stock_quantity?: number;
 }
+
+// Mirror of usePOSCart helpers scoped to ExchangeCartItem (avoids type-casting CartItem)
+const getExcItemDiscount = (item: ExchangeCartItem): number => {
+  if (!item.discount) return 0;
+  const { type, value } = item.discount;
+  const raw = type === 'percent' ? item.price * (value / 100)
+    : type === 'newprice' ? item.price - value
+    : value;
+  return Math.max(0, Math.min(item.price, raw));
+};
+const getExcItemEffectivePrice = (item: ExchangeCartItem): number =>
+  Math.max(0, item.price - getExcItemDiscount(item));
+const fmtExcDiscountLabel = (d: ItemDiscount): string =>
+  d.type === 'percent' ? `${d.value}%`
+  : d.type === 'newprice' ? `New Price: $${d.value.toFixed(2)}`
+  : `$${d.value.toFixed(2)}`;
 
 interface Transaction {
   id: string;
@@ -106,6 +124,12 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const exchangeSearchRef = useRef<HTMLInputElement>(null);
 
+  // Exchange per-item discount editor
+  const [excDiscountEditIdx, setExcDiscountEditIdx] = useState<number | null>(null);
+  const [excDiscountDraftType, setExcDiscountDraftType] = useState<'percent' | 'fixed' | 'newprice'>('percent');
+  const [excDiscountDraftValue, setExcDiscountDraftValue] = useState('');
+  const [excDiscountDraftError, setExcDiscountDraftError] = useState('');
+
   // Customer lookup for walk-in exchange store-credit
   const [exchangeSCCustomer, setExchangeSCCustomer] = useState<{id: string; first_name: string; last_name: string; email?: string; phone?: string} | null>(null);
   const [excSCSearchTerm, setExcSCSearchTerm] = useState('');
@@ -124,7 +148,10 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
     ? parseFloat((returnedItemCreditValue * taxMult).toFixed(2))
     : 0;
   const exchangeReplacementTotal = parseFloat(
-    (exchangeCartItems.reduce((s, item) => s + item.price * taxMult, 0)).toFixed(2)
+    (exchangeCartItems.reduce((s, item) => s + getExcItemEffectivePrice(item) * taxMult, 0)).toFixed(2)
+  );
+  const excTotalDiscountInclTax = parseFloat(
+    (exchangeCartItems.reduce((s, item) => s + getExcItemDiscount(item) * taxMult, 0)).toFixed(2)
   );
   const exchangeDifference = parseFloat((exchangeReplacementTotal - exchangeReturnedTotal).toFixed(2));
 
@@ -519,6 +546,20 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
     setExcSCCreating(false);
   };
 
+  const applyExcDiscountDraft = () => {
+    if (excDiscountEditIdx === null) return;
+    const item = exchangeCartItems[excDiscountEditIdx];
+    if (!item) return;
+    const value = parseFloat(excDiscountDraftValue);
+    if (isNaN(value) || value < 0) { setExcDiscountDraftError('Enter a valid number'); return; }
+    if (excDiscountDraftType === 'percent' && value > 100) { setExcDiscountDraftError('Cannot exceed 100%'); return; }
+    if (excDiscountDraftType === 'newprice' && value > item.price) { setExcDiscountDraftError('New price cannot exceed original'); return; }
+    setExchangeCartItems(prev => prev.map((it, i) =>
+      i === excDiscountEditIdx ? { ...it, discount: { type: excDiscountDraftType, value } } : it
+    ));
+    setExcDiscountEditIdx(null);
+  };
+
   // EXCHANGE: complete the exchange
   const handleCompleteExchange = async () => {
     if (!transaction || !exchangeFromItem || exchangeCartItems.length === 0) return;
@@ -646,11 +687,13 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
         size: item.size,
         color: item.color,
         quantity: 1,
-        price: item.price,
+        price: getExcItemEffectivePrice(item),
+        originalPrice: item.discount ? item.price : undefined,
+        discount: item.discount || undefined,
         variantId: item.variantId,
       }));
       const newNetPreTax = parseFloat(
-        (exchangeCartItems.reduce((s, item) => s + item.price, 0) - returnedItemCreditValue).toFixed(2)
+        (exchangeCartItems.reduce((s, item) => s + getExcItemEffectivePrice(item), 0) - returnedItemCreditValue).toFixed(2)
       );
       const excInvoiceNumber = 'EXC-' + transaction.id.slice(0, 6) + '-' + Math.random().toString(36).substr(2, 4).toUpperCase();
 
@@ -731,7 +774,7 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
       : 'Walk-in';
 
     const netPreTax = parseFloat(
-      (exchangeCartItems.reduce((s, item) => s + item.price, 0) - returnedItemCreditValue).toFixed(2)
+      (exchangeCartItems.reduce((s, item) => s + getExcItemEffectivePrice(item), 0) - returnedItemCreditValue).toFixed(2)
     );
     const netTax = transaction.isTaxExempt ? 0 : parseFloat((netPreTax * 0.13).toFixed(2));
 
@@ -745,8 +788,10 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
       ...exchangeCartItems.map(item => ({
         name: `${item.productName} (Exchange)`,
         quantity: 1,
-        price: item.price,
+        price: getExcItemEffectivePrice(item),
         size: item.size,
+        originalPrice: item.discount ? item.price : undefined,
+        discount: item.discount,
       })),
     ];
 
@@ -1125,6 +1170,10 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
     setScanMode('barcode');
     setSearchQuery('');
     setSearchResults([]);
+    setExcDiscountEditIdx(null);
+    setExcDiscountDraftType('percent');
+    setExcDiscountDraftValue('');
+    setExcDiscountDraftError('');
     setExchangeSCCustomer(null);
     setExcSCSearchTerm('');
     setExcSCSearchResults([]);
@@ -1727,24 +1776,107 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
                   ) : (
                     <div className="space-y-2">
                       {exchangeCartItems.map((item, idx) => (
-                        <div key={idx} className="flex items-center justify-between p-3 bg-green-50 border border-green-200 rounded-lg text-sm">
-                          <div>
-                            <p className="font-bold text-gray-900">{item.productName}</p>
-                            {item.size && <p className="text-gray-600">Size: {item.size}</p>}
-                            <p className="text-green-700 font-semibold">${(item.price * taxMult).toFixed(2)} incl. tax</p>
+                        <div key={idx} className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm">
+                          <div className="flex items-start justify-between">
+                            <div className="flex-1 min-w-0">
+                              <p className="font-bold text-gray-900">{item.productName}</p>
+                              {item.size && <p className="text-gray-600">Size: {item.size}</p>}
+
+                              {item.discount ? (
+                                <div className="mt-1 space-y-0.5">
+                                  <p className="text-gray-400 line-through text-xs">${(item.price * taxMult).toFixed(2)}</p>
+                                  <p className="text-yellow-600 text-[11px] font-semibold">
+                                    Discount: {fmtExcDiscountLabel(item.discount)} (−${(getExcItemDiscount(item) * taxMult).toFixed(2)})
+                                  </p>
+                                  <p className="text-green-700 font-bold">${(getExcItemEffectivePrice(item) * taxMult).toFixed(2)} incl. tax</p>
+                                </div>
+                              ) : (
+                                <p className="text-green-700 font-semibold mt-1">${(item.price * taxMult).toFixed(2)} incl. tax</p>
+                              )}
+
+                              <div className="flex items-center gap-2 mt-1.5">
+                                <button
+                                  onClick={() => {
+                                    setExcDiscountEditIdx(excDiscountEditIdx === idx ? null : idx);
+                                    setExcDiscountDraftType(item.discount?.type || 'percent');
+                                    setExcDiscountDraftValue(item.discount ? String(item.discount.value) : '');
+                                    setExcDiscountDraftError('');
+                                  }}
+                                  className="text-[9px] text-emerald-600 hover:text-emerald-800 font-bold uppercase"
+                                >
+                                  {item.discount ? 'Edit Discount' : 'Add Discount'}
+                                </button>
+                                {item.discount && (
+                                  <button
+                                    onClick={() => setExchangeCartItems(prev => prev.map((it, i) => i === idx ? { ...it, discount: undefined } : it))}
+                                    className="text-[9px] text-red-400 hover:text-red-600 font-bold uppercase"
+                                  >
+                                    Remove
+                                  </button>
+                                )}
+                              </div>
+
+                              {excDiscountEditIdx === idx && (
+                                <div className="mt-2 p-2 rounded border border-gray-300 bg-white space-y-2">
+                                  <div className="flex gap-1">
+                                    {(['percent', 'fixed', 'newprice'] as const).map(t => (
+                                      <button
+                                        key={t}
+                                        type="button"
+                                        onClick={() => { setExcDiscountDraftType(t); setExcDiscountDraftError(''); }}
+                                        className={`flex-1 px-1.5 py-1 rounded text-[9px] font-bold uppercase border transition-colors ${
+                                          excDiscountDraftType === t
+                                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                                            : 'border-gray-300 text-gray-700 hover:bg-gray-200'
+                                        }`}
+                                      >
+                                        {t === 'percent' ? '% Off' : t === 'fixed' ? '$ Off' : 'New Price'}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    {excDiscountDraftType === 'newprice' && (
+                                      <span className="text-[10px] font-bold shrink-0 text-gray-700">New Price: $</span>
+                                    )}
+                                    <input
+                                      type="number"
+                                      autoFocus
+                                      value={excDiscountDraftValue}
+                                      onChange={e => { setExcDiscountDraftValue(e.target.value); setExcDiscountDraftError(''); }}
+                                      onKeyDown={e => { if (e.key === 'Enter') applyExcDiscountDraft(); if (e.key === 'Escape') setExcDiscountEditIdx(null); }}
+                                      placeholder="0"
+                                      className="w-16 flex-1 border border-gray-300 rounded text-[10px] px-2 py-1 bg-white text-black"
+                                    />
+                                    <button onClick={applyExcDiscountDraft} className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[9px] font-bold uppercase">
+                                      Apply
+                                    </button>
+                                    <button onClick={() => setExcDiscountEditIdx(null)} className="px-2 py-1 border border-gray-300 rounded text-[9px] font-bold uppercase text-gray-600 hover:text-black">
+                                      Cancel
+                                    </button>
+                                  </div>
+                                  {excDiscountDraftError && (
+                                    <p className="text-[9px] text-red-500 font-semibold">{excDiscountDraftError}</p>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              onClick={() => {
+                                setExchangeCartItems(prev => prev.filter((_, i) => i !== idx));
+                                if (excDiscountEditIdx === idx) setExcDiscountEditIdx(null);
+                              }}
+                              className="p-1 text-red-400 hover:text-red-600 hover:bg-red-50 rounded transition ml-2 shrink-0"
+                            >
+                              <X size={16} />
+                            </button>
                           </div>
-                          <button
-                            onClick={() => setExchangeCartItems(prev => prev.filter((_, i) => i !== idx))}
-                            className="p-1 text-red-400 hover:text-red-600 hover:bg-red-50 rounded transition"
-                          >
-                            <X size={16} />
-                          </button>
                         </div>
                       ))}
                     </div>
                   )}
                   <button
                     onClick={() => {
+                      setExcDiscountEditIdx(null);
                       setExchangeScanInput('');
                       setExchangeError(null);
                       setScanMode('barcode');
@@ -1762,6 +1894,12 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
                     <span className="text-gray-600">Returned total</span>
                     <span className="font-semibold text-red-600">−${exchangeReturnedTotal.toFixed(2)}</span>
                   </div>
+                  {excTotalDiscountInclTax > 0 && (
+                    <div className="flex justify-between text-yellow-600 text-xs font-semibold">
+                      <span>Item Discount</span>
+                      <span>−${excTotalDiscountInclTax.toFixed(2)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span className="text-gray-600">Replacement total</span>
                     <span className="font-semibold text-green-600">+${exchangeReplacementTotal.toFixed(2)}</span>
