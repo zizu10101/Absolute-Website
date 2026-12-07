@@ -195,8 +195,13 @@ export const EndOfDayReport: React.FC<EndOfDayReportProps> = ({ logo: logoFromPr
     );
 
     const grossSales = saleTxs.reduce((sum, t) => sum + Number(t.total_amount), 0);
-    const totalRefundsCredits = refundTxs.reduce((sum, t) => sum + Math.abs(Number(t.total_amount)), 0);
-    const netTotal = grossSales - totalRefundsCredits;
+    // Use actual sign: negative total_amount = refund out; positive = upsell income.
+    // RTN- is always negative (handleCompleteReturn stores -amounts.total).
+    // EXC- is negative for refund exchanges, positive for upsell exchanges.
+    const totalRefundsCredits = refundTxs
+      .filter(t => Number(t.total_amount) < 0)
+      .reduce((sum, t) => sum + (-Number(t.total_amount)), 0);
+    const netTotal = refundTxs.reduce((sum, t) => sum + Number(t.total_amount), grossSales);
 
     const totalVoided = voided.reduce((sum, t) => sum + Number(t.total_amount), 0);
     const totalRefunded = refunded.reduce((sum, t) => sum + Number(t.total_amount), 0);
@@ -445,8 +450,10 @@ export const EndOfDayReport: React.FC<EndOfDayReportProps> = ({ logo: logoFromPr
       ['Total Transactions', metrics.totalTransactions],
       ['Net Sales (before tax)', `$${metrics.netSales.toFixed(2)}`],
       ['HST Collected (13%)', `$${metrics.hstCollected.toFixed(2)}`],
-      ...(refundTransactions.length > 0 ? [
+      ...(metrics.totalRefundsCredits > 0 ? [
         ['Refunds / Credits Issued', `-$${metrics.totalRefundsCredits.toFixed(2)}`],
+      ] : []),
+      ...(refundTransactions.length > 0 ? [
         ['Net sales after returns', `$${metrics.netTotal.toFixed(2)}`],
       ] : []),
       ['Money collected (Cash/Debit/Card)', `$${moneyCollected.toFixed(2)}`],
@@ -466,7 +473,7 @@ export const EndOfDayReport: React.FC<EndOfDayReportProps> = ({ logo: logoFromPr
           t.invoice_number || '—',
           t.related_transaction_id ? (originalSaleInvoices[t.related_transaction_id] || '—') : '—',
           t.method,
-          `-$${Math.abs(Number(t.total_amount)).toFixed(2)}`,
+          `${Number(t.total_amount) >= 0 ? '+' : '-'}$${Math.abs(Number(t.total_amount)).toFixed(2)}`,
         ]),
       ] : []),
       [],
@@ -585,7 +592,7 @@ export const EndOfDayReport: React.FC<EndOfDayReportProps> = ({ logo: logoFromPr
       {/* Returns / Net / Money collected */}
       {(refundTransactions.length > 0 || metrics.totalTransactions > 0) && (
         <div className="flex gap-4 flex-wrap">
-          {refundTransactions.length > 0 && (
+          {metrics.totalRefundsCredits > 0 && (
             <div className="bg-red-50 rounded-lg border border-red-200 px-5 py-3 flex items-center gap-4">
               <p className="text-[10px] font-bold uppercase text-red-600 whitespace-nowrap">Refunds / Credits Issued</p>
               <p className="text-xl font-black text-red-700">-${metrics.totalRefundsCredits.toFixed(2)}</p>
@@ -662,8 +669,8 @@ export const EndOfDayReport: React.FC<EndOfDayReportProps> = ({ logo: logoFromPr
                       <td className="py-2 px-3 font-mono font-bold text-xs text-zinc-900">{t.invoice_number || '—'}</td>
                       <td className="py-2 px-3 text-zinc-600 text-xs">{origInvoice}</td>
                       <td className="py-2 px-3 text-zinc-700">{t.method}</td>
-                      <td className="py-2 px-3 text-right font-bold text-red-700">
-                        -${Math.abs(Number(t.total_amount)).toFixed(2)}
+                      <td className={`py-2 px-3 text-right font-bold ${Number(t.total_amount) >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>
+                        {Number(t.total_amount) >= 0 ? '+' : '-'}${Math.abs(Number(t.total_amount)).toFixed(2)}
                       </td>
                     </tr>
                   );
@@ -671,9 +678,9 @@ export const EndOfDayReport: React.FC<EndOfDayReportProps> = ({ logo: logoFromPr
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-red-200">
-                  <td colSpan={3} className="py-2 px-3 font-bold text-red-900">Total</td>
+                  <td colSpan={3} className="py-2 px-3 font-bold text-red-900">Net impact</td>
                   <td className="py-2 px-3 text-right font-bold text-red-900">
-                    -${refundTransactions.reduce((s, t) => s + Math.abs(Number(t.total_amount)), 0).toFixed(2)}
+                    {(() => { const n = refundTransactions.reduce((s, t) => s + Number(t.total_amount), 0); return `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`; })()}
                   </td>
                 </tr>
               </tfoot>

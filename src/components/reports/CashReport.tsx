@@ -759,8 +759,8 @@ export const CashReport: React.FC<CashReportProps> = ({ logo: logoFromProps }) =
                       <td className="py-2 px-3 font-mono font-bold text-xs text-zinc-900">{t.invoice_number || '—'}</td>
                       <td className="py-2 px-3 text-zinc-600 text-xs">{origInvoice}</td>
                       <td className="py-2 px-3 text-zinc-700">{t.method}</td>
-                      <td className="py-2 px-3 text-right font-bold text-red-700">
-                        -${Math.abs(Number(t.total_amount)).toFixed(2)}
+                      <td className={`py-2 px-3 text-right font-bold ${Number(t.total_amount) >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>
+                        {Number(t.total_amount) >= 0 ? '+' : '-'}${Math.abs(Number(t.total_amount)).toFixed(2)}
                       </td>
                     </tr>
                   );
@@ -768,9 +768,9 @@ export const CashReport: React.FC<CashReportProps> = ({ logo: logoFromProps }) =
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-red-200">
-                  <td colSpan={3} className="py-2 px-3 font-bold text-red-900">Total</td>
+                  <td colSpan={3} className="py-2 px-3 font-bold text-red-900">Net impact</td>
                   <td className="py-2 px-3 text-right font-bold text-red-900">
-                    -${cashRefundTxs.reduce((s, t) => s + Math.abs(Number(t.total_amount)), 0).toFixed(2)}
+                    {(() => { const n = cashRefundTxs.reduce((s, t) => s + Number(t.total_amount), 0); return `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`; })()}
                   </td>
                 </tr>
               </tfoot>

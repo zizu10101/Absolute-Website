@@ -958,6 +958,22 @@ export const PosTransactionHistory: React.FC<PosTransactionHistoryProps> = ({ on
         }
       }
 
+      // refund_amount on the transaction row is written by handleCompleteReturn but not by
+      // older exchange flows. Fall back to summing returns.refund_amount for those cases.
+      let computedRefundAmount: number | undefined;
+      if (fullTx.refund_amount) {
+        computedRefundAmount = Number(fullTx.refund_amount);
+      } else if (fullTx.status === 'partial_return' || fullTx.status === 'returned') {
+        const { data: linkedReturns } = await supabase
+          .from('returns')
+          .select('refund_amount')
+          .eq('transaction_id', fullTx.id);
+        if (linkedReturns?.length) {
+          const sum = linkedReturns.reduce((s: number, r: any) => s + Number(r.refund_amount || 0), 0);
+          if (sum > 0) computedRefundAmount = sum;
+        }
+      }
+
       const html = generateThermalReceiptHTML({
         transactionId: fullTx.id,
         invoiceNumber: fullTx.invoice_number,
@@ -991,7 +1007,7 @@ export const PosTransactionHistory: React.FC<PosTransactionHistoryProps> = ({ on
               }))
             : undefined
         ),
-        refundAmount: fullTx.refund_amount ? Number(fullTx.refund_amount) : undefined,
+        refundAmount: computedRefundAmount,
       });
 
       const win = window.open('', '_blank', 'width=300,height=600');

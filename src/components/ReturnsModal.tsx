@@ -652,6 +652,7 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
           status: isFullExchange ? 'returned' : 'partial_return',
           refunded_items: newRefundedItems,
           refunded_at: new Date().toISOString(),
+          refund_amount: (Number(transaction.refund_amount) || 0) + exchangeReturnedTotal,
         })
         .eq('id', transaction.id);
       if (txStatusErr) throw new Error('Failed to update original transaction status: ' + txStatusErr.message);
