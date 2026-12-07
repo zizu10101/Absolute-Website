@@ -210,7 +210,7 @@ export function ProductDetailPage() {
         if (!error && Array.isArray(data) && data.length > 0) {
           setVariants(data);
           const ageGroups = Array.from(new Set(data.map((v: any) => v.age_group)));
-          if (ageGroups.length > 0) {
+          if (ageGroups.length === 1) {
             setSelectedAgeGroup(ageGroups[0] as string);
           }
         } else if (error) {
@@ -653,7 +653,7 @@ export function ProductDetailPage() {
 
     const variant = variants.find((v: any) =>
       v.size === selectedSize &&
-      v.age_group === selectedAgeGroup &&
+      (!selectedAgeGroup || v.age_group === selectedAgeGroup) &&
       (!selectedColor || !v.color || v.color === selectedColor)
     );
     const qty = variant?.stock_quantity || 0;
@@ -829,24 +829,6 @@ export function ProductDetailPage() {
                         {color.name}
                       </div>
                     )}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Age Tiers Selector (If variants has age groups defined) */}
-          {uniqueAgeGroups.length > 0 && (
-            <div className="space-y-3 pt-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-zinc-600 block">Select Category Level</span>
-              <div className="flex gap-2.5">
-                {uniqueAgeGroups.map((group) => (
-                  <button
-                    key={group}
-                    onClick={() => handleAgeGroupChange(group)}
-                    className={`px-5 py-2.5 text-[10px] font-black uppercase tracking-widest border-2 transition-all ${selectedAgeGroup === group ? 'border-zinc-950 bg-zinc-950 text-white' : 'border-zinc-100 text-zinc-500 hover:border-zinc-200 bg-white'}`}
-                  >
-                    {group}
                   </button>
                 ))}
               </div>

@@ -8,6 +8,7 @@ interface RapidScanIntakeMatrixProps {
   category: string;
   existingVariants?: any[];
   productColors?: string[];
+  defaultAgeGroup?: 'Toddler' | 'Youth' | 'Adult' | 'Balls' | 'Gloves' | 'Sleeves' | 'Adult Footwear' | 'Youth Footwear' | 'One Size';
   onRegisterVariant: (ageGroup: 'Toddler' | 'Youth' | 'Adult' | 'Balls' | 'Gloves' | 'Sleeves' | 'Adult Footwear' | 'Youth Footwear' | 'One Size', size: string, barcode: string, quantity: number, color?: string) => Promise<void>;
   onSuccessFinished: () => void;
 }
@@ -18,11 +19,16 @@ export const RapidScanIntakeMatrix: React.FC<RapidScanIntakeMatrixProps> = ({
   category,
   existingVariants = [],
   productColors = [],
+  defaultAgeGroup,
   onRegisterVariant,
   onSuccessFinished
 }) => {
   // Main states
-  const [ageGroup, setAgeGroup] = useState<'Toddler' | 'Youth' | 'Adult' | 'Balls' | 'Gloves' | 'Sleeves' | 'Adult Footwear' | 'Youth Footwear' | 'One Size'>('Adult');
+  const [ageGroup, setAgeGroup] = useState<'Toddler' | 'Youth' | 'Adult' | 'Balls' | 'Gloves' | 'Sleeves' | 'Adult Footwear' | 'Youth Footwear' | 'One Size'>(defaultAgeGroup || 'Adult');
+
+  useEffect(() => {
+    if (defaultAgeGroup) setAgeGroup(defaultAgeGroup);
+  }, [defaultAgeGroup]);
   const [selectedColor, setSelectedColor] = useState<string>('');
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [customSizes, setCustomSizes] = useState<string[]>([]);
@@ -331,22 +337,28 @@ export const RapidScanIntakeMatrix: React.FC<RapidScanIntakeMatrixProps> = ({
             <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest hidden md:inline">
               Active Age Tier:
             </label>
-            <select
-              disabled={isScanningActive}
-              value={ageGroup}
-              onChange={(e) => setAgeGroup(e.target.value as any)}
-              className="p-2 bg-zinc-800 border border-zinc-700 text-white rounded-lg text-xs font-black uppercase tracking-wider focus:outline-none focus:ring-1 focus:ring-[var(--primary-color)] disabled:opacity-50 cursor-pointer"
-            >
-              <option value="Adult">👨 Adult (S, M, L, XXS–XXXL)</option>
-              <option value="Youth">👦 Youth (YXXS–YXL)</option>
-              <option value="Balls">⚽ Balls (Size 1–5)</option>
-              <option value="Gloves">🧤 Gloves (3–11)</option>
-              <option value="Sleeves">Sleeves (S/M, L/XL)</option>
-              <option value="One Size">One Size (Accessories)</option>
-              <option value="Adult Footwear">👟 Adult Footwear (3–13)</option>
-              <option value="Youth Footwear">👟 Youth Footwear (8K–7Y)</option>
-              <option value="Toddler">🧒 Toddler (2T, 3T, 4T)</option>
-            </select>
+            {defaultAgeGroup ? (
+              <span className="p-2 bg-zinc-800 border border-zinc-600 text-zinc-300 rounded-lg text-xs font-black uppercase tracking-wider">
+                {ageGroup}
+              </span>
+            ) : (
+              <select
+                disabled={isScanningActive}
+                value={ageGroup}
+                onChange={(e) => setAgeGroup(e.target.value as any)}
+                className="p-2 bg-zinc-800 border border-zinc-700 text-white rounded-lg text-xs font-black uppercase tracking-wider focus:outline-none focus:ring-1 focus:ring-[var(--primary-color)] disabled:opacity-50 cursor-pointer"
+              >
+                <option value="Adult">👨 Adult (S, M, L, XXS–XXXL)</option>
+                <option value="Youth">👦 Youth (YXXS–YXL)</option>
+                <option value="Balls">⚽ Balls (Size 1–5)</option>
+                <option value="Gloves">🧤 Gloves (3–11)</option>
+                <option value="Sleeves">Sleeves (S/M, L/XL)</option>
+                <option value="One Size">One Size (Accessories)</option>
+                <option value="Adult Footwear">👟 Adult Footwear (3–13)</option>
+                <option value="Youth Footwear">👟 Youth Footwear (8K–7Y)</option>
+                <option value="Toddler">🧒 Toddler (2T, 3T, 4T)</option>
+              </select>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest hidden md:inline">

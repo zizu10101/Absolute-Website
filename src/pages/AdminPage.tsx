@@ -828,9 +828,14 @@ function AdminPageInner() {
           if (active) {
             if (!error && data) {
               setEditingProductVariants(data);
-              // Auto-detect if product has no sizes
               const hasOnlyNullSizes = data.length > 0 && data.every(v => v.size === null);
               setEditingProductHasNoSizes(hasOnlyNullSizes);
+              if (data.length > 0) {
+                const counts: Record<string, number> = {};
+                data.forEach((v: any) => { counts[v.age_group] = (counts[v.age_group] || 0) + 1; });
+                const dominant = Object.entries(counts).sort(([, a], [, b]) => (b as number) - (a as number))[0]?.[0] || 'Adult';
+                setNewVariantAgeGroup(dominant as any);
+              }
             } else {
               console.error("Error loading variants:", error);
               setEditingProductVariants([]);
@@ -901,6 +906,22 @@ function AdminPageInner() {
     } catch (err: any) {
       alert('Error: ' + err.message);
     }
+  };
+
+  const handleProductAgeGroupChange = async (newGroup: string) => {
+    setNewVariantAgeGroup(newGroup as any);
+    if (!editingProduct?.id) return;
+    const { error } = await supabase
+      .from('product_variants')
+      .update({ age_group: newGroup })
+      .eq('product_id', editingProduct.id);
+    if (error) { alert('Error updating category level: ' + error.message); return; }
+    const { data: fresh } = await supabase
+      .from('product_variants')
+      .select('*')
+      .eq('product_id', editingProduct.id)
+      .order('age_group');
+    if (fresh) setEditingProductVariants(fresh);
   };
 
   const handleDeleteVariant = async (variantId: string) => {
@@ -4920,6 +4941,30 @@ function AdminPageInner() {
 
                     {/* PRODUCT SIZING & AGE GROUP VARIANT ENGINE FOR NEW PRODUCT (RAPID INTENSIVE) */}
                     <div className="mt-8 border-t border-zinc-200 pt-8" id="product-variants-creation-section">
+                      {/* Product-level Category Level */}
+                      <div className="mb-4 p-4 bg-zinc-50 border border-zinc-200 rounded-xl">
+                        <div className="flex items-center justify-between gap-4">
+                          <div>
+                            <h4 className="text-xs font-black uppercase tracking-widest text-zinc-700">Category Level</h4>
+                            <p className="text-[10px] text-zinc-400 mt-0.5">Applied to all variants of this product</p>
+                          </div>
+                          <select
+                            value={newProductVariantAgeGroup}
+                            onChange={e => setNewProductVariantAgeGroup(e.target.value as any)}
+                            className="p-2 bg-white border border-zinc-200 rounded-lg text-xs font-bold outline-none focus:ring-2 focus:ring-[var(--primary-color)]"
+                          >
+                            <option value="Adult">Adult</option>
+                            <option value="Youth">Youth</option>
+                            <option value="Balls">Balls</option>
+                            <option value="Gloves">Gloves</option>
+                            <option value="Sleeves">Sleeves</option>
+                            <option value="One Size">One Size</option>
+                            <option value="Adult Footwear">Adult Footwear</option>
+                            <option value="Youth Footwear">Youth Footwear</option>
+                            <option value="Toddler">Toddler</option>
+                          </select>
+                        </div>
+                      </div>
                       {/* No Sizes Toggle & Simple Variant Form */}
                       <div className="mb-6 p-4 bg-zinc-50 border border-zinc-200 rounded-xl space-y-3">
                         <div className="flex items-center justify-between">
@@ -4936,24 +4981,6 @@ function AdminPageInner() {
                         </div>
                         {newProductHasNoSizes && (
                           <div className={`grid gap-3 grid-cols-1`}>
-                            <div>
-                              <label className="block text-[9px] font-bold text-zinc-500 uppercase tracking-widest mb-1">Age Group</label>
-                              <select
-                                value={newProductVariantAgeGroup}
-                                onChange={e => setNewProductVariantAgeGroup(e.target.value as any)}
-                                className="w-full p-2 bg-white border border-zinc-200 rounded-lg text-xs font-bold outline-none focus:ring-2 focus:ring-[var(--primary-color)]"
-                              >
-                                <option value="Adult">Adult</option>
-                                <option value="Youth">Youth</option>
-                                <option value="Balls">Balls</option>
-                                <option value="Gloves">Gloves</option>
-                                <option value="Sleeves">Sleeves</option>
-                                <option value="One Size">One Size</option>
-                                <option value="Adult Footwear">Adult Footwear</option>
-                                <option value="Youth Footwear">Youth Footwear</option>
-                                <option value="Toddler">Toddler</option>
-                              </select>
-                            </div>
                             <div>
                               <label className="block text-[9px] font-bold text-zinc-500 uppercase tracking-widest mb-1">Barcode</label>
                               <div className="flex gap-2">
@@ -5015,6 +5042,7 @@ function AdminPageInner() {
                           category={newProduct.category}
                           existingVariants={createdProductVariants}
                           productColors={(newProduct.colors || []).map((c: any) => c.name)}
+                          defaultAgeGroup={newProductVariantAgeGroup}
                           onRegisterVariant={async (ageGroup, size, barcode, quantity, color) => {
                             const payload = {
                               id: `temp-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
@@ -6243,6 +6271,35 @@ function AdminPageInner() {
 
                   {/* PRODUCT SIZING & AGE GROUP VARIANT ENGINE (RAPID INTENSIVE) */}
                   <div className="mt-8 border-t border-zinc-200 pt-8" id="product-variants-section">
+                    {/* Product-level Category Level */}
+                    <div className="mb-4 p-4 bg-zinc-50 border border-zinc-200 rounded-xl">
+                      <div className="flex items-center justify-between gap-4">
+                        <div>
+                          <h4 className="text-xs font-black uppercase tracking-widest text-zinc-700">Category Level</h4>
+                          <p className="text-[10px] text-zinc-400 mt-0.5">Applied to all variants of this product</p>
+                        </div>
+                        <select
+                          value={newVariantAgeGroup}
+                          onChange={e => handleProductAgeGroupChange(e.target.value)}
+                          className="p-2 bg-white border border-zinc-200 rounded-lg text-xs font-bold outline-none focus:ring-2 focus:ring-[var(--primary-color)]"
+                        >
+                          <option value="Adult">Adult</option>
+                          <option value="Youth">Youth</option>
+                          <option value="Balls">Balls</option>
+                          <option value="Gloves">Gloves</option>
+                          <option value="Sleeves">Sleeves</option>
+                          <option value="One Size">One Size</option>
+                          <option value="Adult Footwear">Adult Footwear</option>
+                          <option value="Youth Footwear">Youth Footwear</option>
+                          <option value="Toddler">Toddler</option>
+                        </select>
+                      </div>
+                      {editingProductVariants.length > 0 && new Set(editingProductVariants.map((v: any) => v.age_group)).size > 1 && (
+                        <p className="text-[10px] text-amber-600 font-bold mt-2 uppercase tracking-widest">
+                          ⚠ Mixed category levels detected — selecting one above will update all {editingProductVariants.length} variants
+                        </p>
+                      )}
+                    </div>
                     {/* Simple Quick-Add Variant Form */}
                     <div className="mb-6 p-4 bg-zinc-50 border border-zinc-200 rounded-xl space-y-3">
                       <div className="flex items-center justify-between">
@@ -6258,24 +6315,6 @@ function AdminPageInner() {
                         </label>
                       </div>
                       <div className="grid gap-3 grid-cols-2">
-                        <div>
-                          <label className="block text-[9px] font-bold text-zinc-500 uppercase tracking-widest mb-1">Age Group</label>
-                          <select
-                            value={newVariantAgeGroup}
-                            onChange={e => setNewVariantAgeGroup(e.target.value as any)}
-                            className="w-full p-2 bg-white border border-zinc-200 rounded-lg text-xs font-bold outline-none focus:ring-2 focus:ring-[var(--primary-color)]"
-                          >
-                            <option value="Adult">Adult</option>
-                            <option value="Youth">Youth</option>
-                            <option value="Balls">Balls</option>
-                            <option value="Gloves">Gloves</option>
-                            <option value="Sleeves">Sleeves</option>
-                            <option value="One Size">One Size</option>
-                            <option value="Adult Footwear">Adult Footwear</option>
-                            <option value="Youth Footwear">Youth Footwear</option>
-                            <option value="Toddler">Toddler</option>
-                          </select>
-                        </div>
                         {!editingProductHasNoSizes && (
                           <div>
                             <label className="block text-[9px] font-bold text-zinc-500 uppercase tracking-widest mb-1">Size</label>
@@ -6287,9 +6326,6 @@ function AdminPageInner() {
                               className="w-full p-2 bg-white border border-zinc-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-[var(--primary-color)]"
                             />
                           </div>
-                        )}
-                        {editingProductHasNoSizes && (
-                          <div />
                         )}
                         <div>
                           <label className="block text-[9px] font-bold text-zinc-500 uppercase tracking-widest mb-1">
@@ -6363,6 +6399,7 @@ function AdminPageInner() {
                         category={editingProduct.category}
                         existingVariants={editingProductVariants}
                         productColors={(editingProduct.colors || []).map((c: any) => c.name)}
+                        defaultAgeGroup={newVariantAgeGroup}
                         onRegisterVariant={async (ageGroup, size, barcode, quantity, color) => {
                           const { error } = await supabase
                             .from('product_variants')
