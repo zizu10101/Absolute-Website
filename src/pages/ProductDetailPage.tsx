@@ -552,6 +552,19 @@ export function ProductDetailPage() {
     return merged;
   }, [product?.colors, variants]);
 
+  // After variants load, if the auto-selected color has no matching variant rows
+  // (JSONB color name ≠ variant color column value), correct to the first allColors
+  // entry that does have variants so the size grid is never empty on page load.
+  useEffect(() => {
+    if (!variants.length || colorParam !== null || sizeParam !== null) return;
+    if (!selectedColor) return;
+    const hasMatch = variants.some((v: any) => v.color === selectedColor);
+    if (!hasMatch) {
+      const firstMatch = allColors.find((c: any) => variants.some((v: any) => v.color === c.name));
+      setSelectedColor(firstMatch?.name ?? null);
+    }
+  }, [variants, allColors, selectedColor, colorParam, sizeParam]);
+
   if (isPageLoading) {
     return (
       <div className="min-h-[60vh] flex flex-col items-center justify-center space-y-4">
@@ -802,6 +815,12 @@ export function ProductDetailPage() {
                     {color.images?.[0] ? (
                       <img
                         src={color.images[0]}
+                        alt={color.name}
+                        className="w-full h-full object-contain bg-[#f6f6f6]"
+                      />
+                    ) : product?.image ? (
+                      <img
+                        src={product.image}
                         alt={color.name}
                         className="w-full h-full object-contain bg-[#f6f6f6]"
                       />
