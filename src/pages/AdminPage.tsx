@@ -285,6 +285,12 @@ export function AdminPage() {
   );
 }
 
+function inferCategoryLevel(category: string, name: string): 'Adult' | 'Adult Footwear' | 'Youth Footwear' {
+  if (!/footwear|shoes/i.test(category)) return 'Adult';
+  if (/\b(youth|kids?|junior|child|toddler|boys?|girls?|little|jnr\.?|jr\.?)\b/i.test(name)) return 'Youth Footwear';
+  return 'Adult Footwear';
+}
+
 function AdminPageInner() {
   const {
     products, addProduct, deleteProduct, updateProduct, resetProducts, markAllProductsOnline,
@@ -379,6 +385,10 @@ function AdminPageInner() {
       setNewProduct(prev => ({ ...prev, category: availableCategories[0] }));
     }
   }, [availableCategories, newProduct.category]);
+
+  useEffect(() => {
+    setNewProductVariantAgeGroup(inferCategoryLevel(newProduct.category, newProduct.name));
+  }, [newProduct.category]);
 
   const [activeTab, setActiveTab] = useState<Tab>('slider');
   // On Vercel, Supabase is always the database (no /api/health check needed)
@@ -835,6 +845,8 @@ function AdminPageInner() {
                 data.forEach((v: any) => { counts[v.age_group] = (counts[v.age_group] || 0) + 1; });
                 const dominant = Object.entries(counts).sort(([, a], [, b]) => (b as number) - (a as number))[0]?.[0] || 'Adult';
                 setNewVariantAgeGroup(dominant as any);
+              } else {
+                setNewVariantAgeGroup(inferCategoryLevel(editingProduct.category || '', editingProduct.name || ''));
               }
             } else {
               console.error("Error loading variants:", error);
