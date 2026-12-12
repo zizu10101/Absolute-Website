@@ -21,7 +21,7 @@ import { InventoryCountsAdmin } from '../components/InventoryCountsAdmin';
 import { ClubsAdmin } from '../components/ClubsAdmin';
 import BarcodePreview from 'react-barcode';
 
-type Tab = 'slider' | 'products' | 'home-layout' | 'navigation' | 'footer' | 'seo' | 'gift-cards' | 'reports' | 'theme' | 'layaways' | 'blog' | 'inventory-counts' | 'clubs';
+type Tab = 'slider' | 'products' | 'home-layout' | 'navigation' | 'footer' | 'seo' | 'gift-cards' | 'reports' | 'theme' | 'layaways' | 'blog' | 'inventory-counts' | 'clubs' | 'inventory-discrepancies';
 
 const CATEGORIES = [
   'Footwear',
@@ -391,6 +391,31 @@ function AdminPageInner() {
   }, [newProduct.category]);
 
   const [activeTab, setActiveTab] = useState<Tab>('slider');
+
+  // Inventory discrepancies (variants with stock_quantity < 0)
+  const [discrepancies, setDiscrepancies] = useState<any[]>([]);
+  const [discrepanciesLoading, setDiscrepanciesLoading] = useState(false);
+  const [discrepancyCorrections, setDiscrepancyCorrections] = useState<Record<string, number>>({});
+  const [discrepancySaving, setDiscrepancySaving] = useState<Record<string, boolean>>({});
+
+  const loadDiscrepancies = async () => {
+    setDiscrepanciesLoading(true);
+    const { data } = await supabase
+      .from('product_variants')
+      .select('id, product_id, size, color, age_group, barcode, stock_quantity, products(name, category)')
+      .lt('stock_quantity', 0)
+      .order('stock_quantity', { ascending: true });
+    setDiscrepancies(data || []);
+    const corrections: Record<string, number> = {};
+    (data || []).forEach((v: any) => { corrections[v.id] = 0; });
+    setDiscrepancyCorrections(corrections);
+    setDiscrepanciesLoading(false);
+  };
+
+  useEffect(() => {
+    if (activeTab === 'inventory-discrepancies') loadDiscrepancies();
+  }, [activeTab]);
+
   // On Vercel, Supabase is always the database (no /api/health check needed)
   const isSupabaseConnected = true;
 
@@ -3068,6 +3093,12 @@ function AdminPageInner() {
               className={`flex items-center gap-1.5 px-4 py-2 rounded-lg font-bold uppercase tracking-wider text-[11px] transition-all whitespace-nowrap ${activeTab === 'clubs' ? 'bg-zinc-900 text-white shadow-md' : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-50'}`}
             >
               <Shield size={14} /> Clubs
+            </button>
+            <button
+              onClick={() => setActiveTab('inventory-discrepancies')}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-lg font-bold uppercase tracking-wider text-[11px] transition-all whitespace-nowrap ${activeTab === 'inventory-discrepancies' ? 'bg-[var(--primary-color)] text-white shadow-md' : 'text-zinc-500 hover:text-[var(--primary-color)] hover:bg-red-50'}`}
+            >
+              <AlertTriangle size={14} /> Stock Errors
             </button>
           </div>
         </div>
@@ -6684,6 +6715,107 @@ function AdminPageInner() {
               exit={{ opacity: 0, y: -10 }}
             >
               <ClubsAdmin />
+            </motion.div>
+          )}
+
+          {activeTab === 'inventory-discrepancies' && (
+            <motion.div
+              key="inventory-discrepancies"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+            >
+              <div className="bg-white rounded-2xl shadow-sm border border-zinc-200 overflow-hidden">
+                <div className="p-8 border-b border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-bold text-zinc-900 flex items-center gap-2">
+                      <AlertTriangle size={20} className="text-orange-500" /> Stock Errors
+                    </h2>
+                    <p className="text-sm text-zinc-500 mt-1">Variants with negative stock — caused by oversell overrides or data issues</p>
+                  </div>
+                  <button
+                    onClick={loadDiscrepancies}
+                    disabled={discrepanciesLoading}
+                    className="flex items-center gap-2 px-4 py-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 rounded-lg text-xs font-bold uppercase tracking-widest transition-colors disabled:opacity-50"
+                  >
+                    <RefreshCw size={13} className={discrepanciesLoading ? 'animate-spin' : ''} /> Refresh
+                  </button>
+                </div>
+                {discrepanciesLoading ? (
+                  <div className="flex items-center justify-center py-20">
+                    <div className="w-7 h-7 border-2 border-zinc-200 border-t-zinc-800 rounded-full animate-spin" />
+                  </div>
+                ) : discrepancies.length === 0 ? (
+                  <div className="p-16 text-center">
+                    <p className="text-zinc-400 text-sm font-bold uppercase tracking-widest">No negative-stock variants</p>
+                    <p className="text-zinc-400 text-xs mt-1">All inventory counts are ≥ 0</p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="bg-zinc-50 border-b border-zinc-200 text-left">
+                          <th className="px-6 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">Product</th>
+                          <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">Size</th>
+                          <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">Color</th>
+                          <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">Age Group</th>
+                          <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">Barcode</th>
+                          <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">Current</th>
+                          <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">Set Count</th>
+                          <th className="px-4 py-3"></th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-100">
+                        {discrepancies.map((v: any) => (
+                          <tr key={v.id} className="hover:bg-zinc-50 transition-colors">
+                            <td className="px-6 py-4">
+                              <p className="font-semibold text-zinc-900 text-xs">{(v.products as any)?.name || '—'}</p>
+                              <p className="text-[10px] text-zinc-400">{(v.products as any)?.category || ''}</p>
+                            </td>
+                            <td className="px-4 py-4 text-xs text-zinc-700">{v.size || '—'}</td>
+                            <td className="px-4 py-4 text-xs text-zinc-700">{v.color || '—'}</td>
+                            <td className="px-4 py-4 text-xs text-zinc-700">{v.age_group || '—'}</td>
+                            <td className="px-4 py-4 font-mono text-xs text-zinc-500">{v.barcode || '—'}</td>
+                            <td className="px-4 py-4">
+                              <span className="inline-block px-2 py-1 bg-red-50 text-red-700 font-black text-xs rounded-lg border border-red-200">{v.stock_quantity}</span>
+                            </td>
+                            <td className="px-4 py-4">
+                              <input
+                                type="number"
+                                min={0}
+                                value={discrepancyCorrections[v.id] ?? 0}
+                                onChange={e => setDiscrepancyCorrections(prev => ({ ...prev, [v.id]: Math.max(0, parseInt(e.target.value) || 0) }))}
+                                className="w-20 text-center p-1.5 border border-zinc-200 rounded-lg text-xs font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:outline-none focus:ring-2 focus:ring-[var(--primary-color)]"
+                              />
+                            </td>
+                            <td className="px-4 py-4 text-right">
+                              <button
+                                onClick={async () => {
+                                  setDiscrepancySaving(prev => ({ ...prev, [v.id]: true }));
+                                  const { error } = await supabase
+                                    .from('product_variants')
+                                    .update({ stock_quantity: discrepancyCorrections[v.id] ?? 0 })
+                                    .eq('id', v.id);
+                                  if (!error) {
+                                    setDiscrepancies(prev => prev.filter(d => d.id !== v.id));
+                                  } else {
+                                    alert('Error updating stock: ' + error.message);
+                                  }
+                                  setDiscrepancySaving(prev => ({ ...prev, [v.id]: false }));
+                                }}
+                                disabled={discrepancySaving[v.id]}
+                                className="px-4 py-1.5 bg-zinc-900 hover:bg-[var(--primary-color)] text-white rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors disabled:opacity-50"
+                              >
+                                {discrepancySaving[v.id] ? 'Saving…' : 'Set Count'}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
             </motion.div>
           )}
         </AnimatePresence>

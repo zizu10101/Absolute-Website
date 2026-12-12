@@ -2,7 +2,7 @@
 import { useNavigate } from 'react-router-dom';
 import {
   Moon, Sun, LogOut, Search, Users, Percent, FileText, Trash2,
-  Barcode as BarcodeIcon, Archive, Home, AlertCircle, X, Check,
+  Barcode as BarcodeIcon, Archive, Home, AlertCircle, AlertTriangle, X, Check,
   Receipt, RotateCcw, RefreshCw, Plus, Printer, ScanLine, CheckCircle2, BarChart3, Undo2,
   UserPlus, Gift, Tag, CreditCard, Ticket, Clock, Package, Pencil
 } from 'lucide-react';
@@ -119,6 +119,9 @@ export function POSPage() {
   const [unknownBarcodeBrand, setUnknownBarcodeBrand] = useState('');
   const [unknownBarcodePrice, setUnknownBarcodePrice] = useState('');
   const [unknownBarcodeName, setUnknownBarcodeName] = useState('');
+
+  // Oversell override
+  const [pendingOversellItem, setPendingOversellItem] = useState<any | null>(null);
 
   // Pending barcodes (barcodes scanned but not yet linked to a product)
   const [pendingBarcodes, setPendingBarcodes] = useState<PendingBarcode[]>(() => {
@@ -509,12 +512,6 @@ export function POSPage() {
         }
 
         const stock = variant.stock_quantity ?? 0;
-        if (stock <= 0) {
-          setBarcodeError(`OUT OF STOCK - ${product.name} - Size ${variant.size}`);
-          setTimeout(() => setBarcodeError(null), 4000);
-          return;
-        }
-
         const variantColorEntry = variant.color
           ? (product.colors || []).find((c: any) => c.name === variant.color)
           : null;
@@ -538,6 +535,12 @@ export function POSPage() {
           barcode: variant.barcode,
           quantity: 1,
         };
+
+        if (stock <= 0) {
+          openedUnknownModal = true;
+          setPendingOversellItem(cartItem);
+          return;
+        }
       } else if (productByCode) {
         // Product found via product-level product code (no specific size/variant)
         const product = productByCode;
@@ -1364,7 +1367,8 @@ export function POSPage() {
                 .eq('id', variantId)
                 .single();
               if (variant) {
-                const newQty = Math.max(0, (variant.stock_quantity || 0) - (item.quantity || 1));
+                const deducted = (variant.stock_quantity || 0) - (item.quantity || 1);
+                const newQty = item.oversold ? deducted : Math.max(0, deducted);
                 await supabase.from('product_variants').update({ stock_quantity: newQty }).eq('id', variantId);
                 applyLocalStockDelta(variantId, -(item.quantity || 1));
               }
@@ -2080,7 +2084,10 @@ export function POSPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex justify-between items-start mb-1">
                         <div className="flex-1">
-                          <p className={`text-sm font-semibold truncate ${isDarkMode ? 'text-white' : 'text-black'}`}>{item.name}</p>
+                          <p className={`text-sm font-semibold truncate ${isDarkMode ? 'text-white' : 'text-black'}`}>
+                            {item.name}
+                            {item.oversold && <span className="ml-1.5 inline-block px-1.5 py-0.5 text-[8px] font-black uppercase tracking-widest bg-orange-500 text-white rounded align-middle">Oversold</span>}
+                          </p>
                           {(item.color || item.size) && (
                             <p className={`text-xs ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>
                               {item.color}{item.color && item.size ? ' - ' : ''}{item.size && `Size ${item.size}`}
@@ -2575,13 +2582,17 @@ export function POSPage() {
                           stockQuantity: variant.stock_quantity,
                           barcode: variant.barcode,
                         };
+                        if (variant.stock_quantity <= 0) {
+                          setPendingOversellItem(variantProduct);
+                          setShowSizeSelector(false);
+                          return;
+                        }
                         addItem(variantProduct);
                         setShowSizeSelector(false);
                       }}
-                      disabled={variant.stock_quantity <= 0}
                       className={`w-full p-3 rounded flex items-center justify-between transition-colors ${
                         variant.stock_quantity <= 0
-                          ? isDarkMode ? 'bg-[#0d1117] text-gray-500 opacity-50 cursor-not-allowed' : 'bg-gray-200 text-gray-500 opacity-50 cursor-not-allowed'
+                          ? isDarkMode ? 'bg-[#0d1117] text-orange-400 border border-orange-800 hover:border-orange-500 cursor-pointer' : 'bg-orange-50 text-orange-700 border border-orange-200 hover:border-orange-400 cursor-pointer'
                           : isDarkMode ? 'bg-[#2d3547] hover:bg-[var(--primary-color)] hover:text-white text-gray-300' : 'bg-gray-100 hover:bg-gray-200 hover:text-black text-gray-700'
                       }`}
                     >
@@ -2597,9 +2608,9 @@ export function POSPage() {
                           ? 'text-amber-400'
                           : variant.stock_quantity > 0
                           ? 'text-red-400'
-                          : 'text-gray-500 line-through'
+                          : 'text-orange-500 font-bold'
                       }`}>
-                        {variant.stock_quantity > 0 ? `(${variant.stock_quantity} left)` : '(Out of Stock)'}
+                        {variant.stock_quantity > 0 ? `(${variant.stock_quantity} left)` : '(0 — tap to override)'}
                       </span>
                     </button>
                   ))}
@@ -2655,7 +2666,10 @@ export function POSPage() {
                       {receipt.items.map((item, i) => (
                         <div key={i} className="flex justify-between text-[10px]">
                           <div className="flex-1 pr-3">
-                            <p className="font-bold text-black uppercase leading-tight">{item.name}</p>
+                            <p className="font-bold text-black uppercase leading-tight">
+                              {item.name}
+                              {item.oversold && <span className="ml-1.5 inline-block px-1.5 py-0.5 text-[8px] font-black uppercase tracking-widest bg-orange-500 text-white rounded align-middle">Oversold</span>}
+                            </p>
                             {(item.color || item.size || item.ageGroup) && (
                               <p className="text-zinc-600 font-medium">
                                 {item.color && `${item.color}`}{item.color && (item.size || item.ageGroup) ? ' - ' : ''}{item.ageGroup && `${item.ageGroup} - `}
@@ -2856,7 +2870,10 @@ export function POSPage() {
                     </div>
                     {cart.map(item => (
                       <div key={item.id} className="border border-[#2d3547] rounded p-2">
-                        <p className="font-bold text-white">{item.name}</p>
+                        <p className="font-bold text-white">
+                          {item.name}
+                          {item.oversold && <span className="ml-1.5 inline-block px-1.5 py-0.5 text-[8px] font-black uppercase tracking-widest bg-orange-500 text-white rounded align-middle">Oversold</span>}
+                        </p>
                         <p className="text-gray-400">Qty {item.quantity} x ${Number(getItemDiscountedPrice(item)).toFixed(2)}</p>
                         {item.priceOverride !== undefined && (
                           <p className="text-amber-400 font-bold">Overridden (was ${Number(item.price).toFixed(2)})</p>
@@ -3614,6 +3631,54 @@ export function POSPage() {
           onComplete={handleRefundModalClose}
         />
       )}
+
+      {/* Oversell Override Modal */}
+      <AnimatePresence>
+        {pendingOversellItem && (
+          <div className="fixed inset-0 bg-black/60 z-60 flex items-center justify-center p-6">
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className={`w-full max-w-sm rounded-2xl shadow-2xl p-6 space-y-4 ${isDarkMode ? 'bg-[#1a2236] border border-[#2d3547]' : 'bg-white border border-zinc-200'}`}
+            >
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="text-orange-500 shrink-0 mt-0.5" size={22} />
+                <div>
+                  <p className={`text-sm font-black uppercase tracking-wide ${isDarkMode ? 'text-white' : 'text-zinc-900'}`}>Shows 0 in stock</p>
+                  <p className={`text-xs mt-1 ${isDarkMode ? 'text-gray-400' : 'text-zinc-500'}`}>
+                    {pendingOversellItem.name}{pendingOversellItem.size ? ` – Size ${pendingOversellItem.size}` : ''}{pendingOversellItem.color ? ` / ${pendingOversellItem.color}` : ''}
+                  </p>
+                </div>
+              </div>
+              <p className={`text-xs leading-relaxed ${isDarkMode ? 'text-gray-400' : 'text-zinc-600'}`}>
+                The system shows this item as out of stock. Selling it will record a negative inventory count that will appear in Admin → Stock Errors.
+              </p>
+              <div className="flex gap-3 pt-1">
+                <button
+                  onClick={() => {
+                    addItem({ ...pendingOversellItem, oversold: true });
+                    setPendingOversellItem(null);
+                    setTimeout(() => barcodeInputRef.current?.focus(), 60);
+                  }}
+                  className="flex-1 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-black uppercase tracking-widest transition-colors"
+                >
+                  Sell Anyway
+                </button>
+                <button
+                  onClick={() => {
+                    setPendingOversellItem(null);
+                    setTimeout(() => barcodeInputRef.current?.focus(), 60);
+                  }}
+                  className={`flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-colors ${isDarkMode ? 'bg-[#2d3547] text-gray-300 hover:bg-[#3d4557]' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'}`}
+                >
+                  Cancel
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Unknown Barcode Modal */}
       <AnimatePresence>

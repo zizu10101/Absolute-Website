@@ -25,6 +25,7 @@ export interface CartItem {
   image?: string;
   type?: string; // 'product' | 'gift_card'
   taxable?: boolean; // if false, excluded from HST calculation
+  oversold?: boolean; // true when sold despite stock_quantity <= 0
 }
 
 // Per-unit $ amount removed by an item's discount (never exceeds the unit price)
@@ -72,7 +73,7 @@ export function usePOSCart() {
     const existing = cart.find(item => item.id === product.id);
 
     if (existing) {
-      if (stockQty !== undefined && existing.quantity + 1 > stockQty) {
+      if (stockQty !== undefined && existing.quantity + 1 > stockQty && !product.oversold && !existing.oversold) {
         return `Only ${stockQty} in stock`;
       }
       setCart(prev =>
@@ -83,7 +84,7 @@ export function usePOSCart() {
       return null;
     }
 
-    if (stockQty !== undefined && stockQty <= 0) {
+    if (stockQty !== undefined && stockQty <= 0 && !product.oversold) {
       return 'Out of stock';
     }
 
@@ -113,6 +114,7 @@ export function usePOSCart() {
         image: product.image,
         type: product.type, // Preserve type (e.g., 'gift_card')
         taxable: product.taxable !== false, // Preserve taxable flag, default to true
+        oversold: product.oversold || undefined,
       },
     ]);
     return null;

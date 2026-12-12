@@ -359,7 +359,10 @@ const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({ tx, onC
                     {(tx.items || []).map((item: any, i: number) => (
                       <div key={i} className="flex justify-between text-[11px] bg-zinc-50 rounded-lg px-3 py-2">
                         <div>
-                          <p className="font-bold text-zinc-900">{item.name}</p>
+                          <p className="font-bold text-zinc-900">
+                            {item.name}
+                            {item.oversold && <span className="ml-1.5 inline-block px-1.5 py-0.5 text-[8px] font-black uppercase tracking-widest bg-orange-500 text-white rounded align-middle">Oversold</span>}
+                          </p>
                           {(item.size || item.ageGroup) && (
                             <p className="text-zinc-400">{item.ageGroup ? `${item.ageGroup} · ` : ''}Size {item.size}</p>
                           )}
