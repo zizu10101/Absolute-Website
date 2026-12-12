@@ -1997,14 +1997,15 @@ export function POSPage() {
                         if (hasVariants) {
                           setSelectedProductForSize(product);
                           setShowSizeSelector(true);
+                        } else if (stockStatus.isDisabled) {
+                          setPendingOversellItem(product);
                         } else {
                           addItem(product);
                         }
                       }}
-                      disabled={stockStatus.isDisabled}
                       className={`rounded p-2 flex flex-col items-center justify-center gap-1 transition-colors group text-center ${
                         stockStatus.isDisabled
-                          ? isDarkMode ? 'bg-[#0d1117] border border-[#1a1a1a] opacity-50 cursor-not-allowed' : 'bg-gray-300 border border-gray-400 opacity-50 cursor-not-allowed'
+                          ? isDarkMode ? 'bg-[#0d1117] border border-[#1a1a1a] opacity-50 cursor-pointer' : 'bg-gray-300 border border-gray-400 opacity-50 cursor-pointer'
                           : isDarkMode ? 'bg-[#1a2236] hover:bg-[#2d3547] border border-[#2d3547] hover:border-[var(--primary-color)]' : 'bg-white hover:bg-gray-50 border border-gray-300 hover:border-[var(--primary-color)]'
                       }`}
                     >
