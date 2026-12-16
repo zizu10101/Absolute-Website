@@ -6,3 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Designer asset drop — nested package, not part of the app (logos copied into public/brands/)
+shop-sections/
+shop-sections.zip

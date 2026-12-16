@@ -1,4 +1,4 @@
-﻿import { useParams, Link } from 'react-router-dom';
+﻿import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { useProducts } from '../context/ProductContext';
 import { useSettings } from '../context/SettingsContext';
@@ -12,6 +12,7 @@ const ITEMS_PER_PAGE = 4;
 
 export function BrandPage() {
   const { brandName } = useParams<{ brandName: string }>();
+  const [searchParams] = useSearchParams();
   const { products, isLoading, fetchProductsByCategory } = useProducts();
   const { navigationMenus } = useSettings();
 
@@ -24,7 +25,14 @@ export function BrandPage() {
   const [localSearch, setLocalSearch] = useState('');
   const [visibleCount, setVisibleCount] = useState(ITEMS_PER_PAGE);
   const [sortBy, setSortBy] = useState<'newest' | 'price-low' | 'price-high'>('newest');
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  // Pre-select a category when arriving via a ?category= link (e.g. a brand card chip).
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(() => searchParams.get('category'));
+
+  // Keep the category filter in sync with the URL param as it changes (e.g. between chip links).
+  const categoryParam = searchParams.get('category');
+  useEffect(() => {
+    setSelectedCategory(categoryParam);
+  }, [categoryParam, brandName]);
 
   // Decode brand name from URL (e.g., "nike" -> "Nike")
   const displayBrand = useMemo(() => {
