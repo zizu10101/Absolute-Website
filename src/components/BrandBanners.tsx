@@ -9,9 +9,10 @@ type Theme = 'dark' | 'light' | 'red';
 
 interface Brand {
   name: string;
-  label: string;   // used only by the fallback photo tile
-  image: string;   // fallback photo tile background
-  logo?: string;   // file in /public/brands — when present, renders the logo card
+  label: string;    // used only by the fallback photo tile
+  image: string;    // fallback photo tile background
+  logo?: string;    // file in /public/brands — when present, renders the logo card
+  logoClass: string; // per-brand size (object-contain max-w/max-h), tuned so all 5 carry equal visual weight
   theme: Theme;
   featured: boolean;
 }
@@ -20,13 +21,19 @@ interface Brand {
 // "Shop by brand" package into our React/Tailwind component. Product counts and
 // category chips come live from the DB; `image`/`label` are kept as the fallback
 // photo tile for any brand that has no logo card.
+// logoClass max-w/max-h follow the designer's per-brand proportions (shop/config.ts
+// logoWidth/logoHeight) so logos balance optically despite different aspect ratios.
 const BRANDS: Brand[] = [
-  { name: 'Nike', label: 'NIKE FUTBOL', image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&q=80&w=800', logo: '/brands/nike.svg', theme: 'dark', featured: true },
-  { name: 'Adidas', label: 'ADIDAS FUTBOL', image: 'https://images.unsplash.com/photo-1587563871167-1ee9c731aefb?auto=format&fit=crop&q=80&w=800', logo: '/brands/adidas.svg', theme: 'light', featured: true },
-  { name: 'Puma', label: 'PUMA FUTBOL', image: 'https://images.unsplash.com/photo-1606107557195-0e29a4b5b4aa?auto=format&fit=crop&q=80&w=800', logo: '/brands/puma.svg', theme: 'red', featured: false },
-  { name: 'Joma', label: 'JOMA', image: 'https://images.unsplash.com/photo-1511886929837-354d827aae26?auto=format&fit=crop&q=80&w=800', logo: '/brands/joma.png', theme: 'light', featured: false },
-  { name: 'New Balance', label: 'NEW BALANCE', image: 'https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&q=80&w=800', logo: '/brands/newbalance.webp', theme: 'dark', featured: false },
+  { name: 'Nike', label: 'NIKE FUTBOL', image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&q=80&w=800', logo: '/brands/nike.svg', logoClass: 'max-w-[200px] max-h-[72px]', theme: 'dark', featured: true },
+  { name: 'Adidas', label: 'ADIDAS FUTBOL', image: 'https://images.unsplash.com/photo-1587563871167-1ee9c731aefb?auto=format&fit=crop&q=80&w=800', logo: '/brands/adidas.svg', logoClass: 'max-w-[150px] max-h-[100px]', theme: 'light', featured: true },
+  { name: 'Puma', label: 'PUMA FUTBOL', image: 'https://images.unsplash.com/photo-1606107557195-0e29a4b5b4aa?auto=format&fit=crop&q=80&w=800', logo: '/brands/puma.svg', logoClass: 'max-w-[138px] max-h-[70px]', theme: 'red', featured: false },
+  { name: 'Joma', label: 'JOMA', image: 'https://images.unsplash.com/photo-1511886929837-354d827aae26?auto=format&fit=crop&q=80&w=800', logo: '/brands/joma.png', logoClass: 'max-w-[150px] max-h-[64px]', theme: 'light', featured: false },
+  { name: 'New Balance', label: 'NEW BALANCE', image: 'https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&q=80&w=800', logo: '/brands/newbalance.webp', logoClass: 'max-w-[135px] max-h-[74px]', theme: 'dark', featured: false },
 ];
+
+// Inter, scoped to the numbers / "PRODUCTS" label / chips / CTA on these cards only
+// (loaded in index.html at weights 600 + 800). Never applied globally.
+const INTER: CSSProperties = { fontFamily: "'Inter', system-ui, sans-serif" };
 
 const MAX_CHIPS = 4;
 
@@ -187,7 +194,7 @@ function BrandCard({ brand, count, chips, overrideImage, overrideTitle, idx }: B
           <img
             src={logoSrc}
             alt={brand.name}
-            className={`block h-auto w-auto object-contain ${brand.featured ? 'max-h-16 max-w-[200px]' : 'max-h-12 max-w-[150px]'} ${whiten ? 'brightness-0 invert' : ''}`}
+            className={`block h-auto w-auto object-contain ${brand.logoClass} ${whiten ? 'brightness-0 invert' : ''}`}
             loading={idx === 0 ? 'eager' : 'lazy'}
             fetchPriority={idx === 0 ? 'high' : 'auto'}
             decoding="async"
@@ -195,8 +202,8 @@ function BrandCard({ brand, count, chips, overrideImage, overrideTitle, idx }: B
           />
         )}
         <div className="flex flex-col items-end leading-none shrink-0">
-          <span className={`font-headline font-black ${brand.featured ? 'text-4xl' : 'text-3xl'}`}>{count}</span>
-          <span className={`text-[10px] font-bold uppercase tracking-widest mt-1 ${t.muted}`}>products</span>
+          <span style={INTER} className={`font-extrabold ${brand.featured ? 'text-4xl' : 'text-3xl'}`}>{count}</span>
+          <span style={INTER} className={`text-[10px] font-semibold uppercase tracking-widest mt-1 ${t.muted}`}>products</span>
         </div>
       </div>
 
@@ -206,6 +213,7 @@ function BrandCard({ brand, count, chips, overrideImage, overrideTitle, idx }: B
           {chips.map(chip => (
             <Link
               key={chip.category}
+              style={INTER}
               to={`/brand/${encodeURIComponent(brand.name)}?category=${encodeURIComponent(chip.category)}`}
               className={`${t.chip} rounded-full px-3.5 py-2 text-[13px] font-semibold leading-none transition-colors`}
             >
@@ -218,8 +226,9 @@ function BrandCard({ brand, count, chips, overrideImage, overrideTitle, idx }: B
       {/* Foot: "Shop all {Brand}" CTA — its ::after overlay makes the whole card clickable */}
       <div className={`flex justify-end border-t ${t.line} pt-4`}>
         <Link
+          style={INTER}
           to={`/brand/${encodeURIComponent(brand.name)}`}
-          className="text-sm font-bold whitespace-nowrap group-hover:underline after:content-[''] after:absolute after:inset-0"
+          className="text-sm font-semibold whitespace-nowrap group-hover:underline after:content-[''] after:absolute after:inset-0"
         >
           Shop all {brand.name} &rarr;
         </Link>
