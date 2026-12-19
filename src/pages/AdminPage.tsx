@@ -397,6 +397,8 @@ function AdminPageInner() {
   const [discrepanciesLoading, setDiscrepanciesLoading] = useState(false);
   const [discrepancyCorrections, setDiscrepancyCorrections] = useState<Record<string, number>>({});
   const [discrepancySaving, setDiscrepancySaving] = useState<Record<string, boolean>>({});
+  // Items sold through exchanges that were never in inventory (no variant record to fix via stock)
+  const [notInInventorySales, setNotInInventorySales] = useState<any[]>([]);
 
   const loadDiscrepancies = async () => {
     setDiscrepanciesLoading(true);
@@ -409,6 +411,31 @@ function AdminPageInner() {
     const corrections: Record<string, number> = {};
     (data || []).forEach((v: any) => { corrections[v.id] = 0; });
     setDiscrepancyCorrections(corrections);
+
+    // Bounded scan of recent exchange transactions for manually-keyed "not in inventory" lines.
+    const { data: excTxs } = await supabase
+      .from('transactions')
+      .select('id, invoice_number, created_at, items')
+      .like('invoice_number', 'EXC-%')
+      .order('created_at', { ascending: false })
+      .limit(500);
+    const manual: any[] = [];
+    (excTxs || []).forEach((tx: any) => {
+      (Array.isArray(tx.items) ? tx.items : []).forEach((item: any, i: number) => {
+        if (item?.notInInventory) {
+          manual.push({
+            key: `${tx.id}-${i}`,
+            invoice_number: tx.invoice_number,
+            created_at: tx.created_at,
+            name: item.name,
+            category: item.category || '—',
+            price: Number(item.price) || 0,
+            taxable: item.taxable !== false,
+          });
+        }
+      });
+    });
+    setNotInInventorySales(manual);
     setDiscrepanciesLoading(false);
   };
 
@@ -6809,6 +6836,53 @@ function AdminPageInner() {
                                 {discrepancySaving[v.id] ? 'Saving…' : 'Set Count'}
                               </button>
                             </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Items sold via exchange that were never in inventory (no variant to fix via stock) */}
+              <div className="bg-white rounded-2xl shadow-sm border border-zinc-200 overflow-hidden mt-6">
+                <div className="p-8 border-b border-zinc-100">
+                  <h2 className="text-xl font-bold text-zinc-900 flex items-center gap-2">
+                    <AlertTriangle size={20} className="text-amber-500" /> Items Not In Inventory
+                  </h2>
+                  <p className="text-sm text-zinc-500 mt-1">Manually-keyed exchange replacements with no product record — create the product/variant to reconcile (last 500 exchanges)</p>
+                </div>
+                {discrepanciesLoading ? (
+                  <div className="flex items-center justify-center py-16">
+                    <div className="w-7 h-7 border-2 border-zinc-200 border-t-zinc-800 rounded-full animate-spin" />
+                  </div>
+                ) : notInInventorySales.length === 0 ? (
+                  <div className="p-12 text-center">
+                    <p className="text-zinc-400 text-sm font-bold uppercase tracking-widest">None</p>
+                    <p className="text-zinc-400 text-xs mt-1">No not-in-inventory items sold in recent exchanges</p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="bg-zinc-50 border-b border-zinc-200 text-left">
+                          <th className="px-6 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">Item</th>
+                          <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">Category</th>
+                          <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">Price</th>
+                          <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">Taxable</th>
+                          <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">Exchange</th>
+                          <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-500">Date</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-100">
+                        {notInInventorySales.map((row: any) => (
+                          <tr key={row.key} className="hover:bg-zinc-50 transition-colors">
+                            <td className="px-6 py-4 font-semibold text-zinc-900 text-xs">{row.name}</td>
+                            <td className="px-4 py-4 text-xs text-zinc-700">{row.category}</td>
+                            <td className="px-4 py-4 text-xs text-zinc-700">${row.price.toFixed(2)}</td>
+                            <td className="px-4 py-4 text-xs text-zinc-700">{row.taxable ? 'Yes' : 'No'}</td>
+                            <td className="px-4 py-4 font-mono text-xs text-zinc-500">{row.invoice_number}</td>
+                            <td className="px-4 py-4 text-xs text-zinc-500">{new Date(row.created_at).toLocaleDateString()}</td>
                           </tr>
                         ))}
                       </tbody>

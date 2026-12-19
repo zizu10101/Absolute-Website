@@ -17,13 +17,17 @@ interface ReturnItem {
 }
 
 interface ExchangeCartItem {
-  variantId: string;
+  variantId?: string;   // absent for manual "not in inventory" lines
   productName: string;
   size?: string;
   color?: string;
   price: number;        // original catalog price — never mutated
   discount?: ItemDiscount;
   stock_quantity?: number;
+  oversold?: boolean;       // sold despite stock_quantity <= 0 (stock will go negative)
+  notInInventory?: boolean; // manually keyed item with no product/variant record
+  category?: string;        // category for notInInventory lines, so reports aren't blank
+  taxable?: boolean;        // notInInventory lines: whether HST applies (default true)
 }
 
 // Mirror of usePOSCart helpers scoped to ExchangeCartItem (avoids type-casting CartItem)
@@ -124,6 +128,18 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const exchangeSearchRef = useRef<HTMLInputElement>(null);
 
+  // Zero-stock "Sell anyway" override for replacement items (mirrors the main POS oversell flow)
+  const [pendingExcOversellItem, setPendingExcOversellItem] = useState<ExchangeCartItem | null>(null);
+
+  // "Add item not in inventory" manual-entry form
+  const [showAddManual, setShowAddManual] = useState(false);
+  const [manualName, setManualName] = useState('');
+  const [manualPrice, setManualPrice] = useState('');
+  const [manualCategory, setManualCategory] = useState('');
+  const [manualTaxable, setManualTaxable] = useState(true);
+  const [manualError, setManualError] = useState('');
+  const [exchangeCategories, setExchangeCategories] = useState<string[]>([]);
+
   // Exchange per-item discount editor
   const [excDiscountEditIdx, setExcDiscountEditIdx] = useState<number | null>(null);
   const [excDiscountDraftType, setExcDiscountDraftType] = useState<'percent' | 'fixed' | 'newprice'>('percent');
@@ -144,14 +160,18 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
 
   // Exchange computed values
   const taxMult = transaction?.isTaxExempt ? 1 : 1.13;
+  // Per-item tax multiplier: a manual not-in-inventory line can opt out of HST (taxable === false);
+  // every normal/variant line follows the transaction's tax status, so their maths is unchanged.
+  const excItemTaxMult = (item: ExchangeCartItem): number =>
+    (transaction?.isTaxExempt || item.taxable === false) ? 1 : 1.13;
   const exchangeReturnedTotal = exchangeFromItem
     ? parseFloat((returnedItemCreditValue * taxMult).toFixed(2))
     : 0;
   const exchangeReplacementTotal = parseFloat(
-    (exchangeCartItems.reduce((s, item) => s + getExcItemEffectivePrice(item) * taxMult, 0)).toFixed(2)
+    (exchangeCartItems.reduce((s, item) => s + getExcItemEffectivePrice(item) * excItemTaxMult(item), 0)).toFixed(2)
   );
   const excTotalDiscountInclTax = parseFloat(
-    (exchangeCartItems.reduce((s, item) => s + getExcItemDiscount(item) * taxMult, 0)).toFixed(2)
+    (exchangeCartItems.reduce((s, item) => s + getExcItemDiscount(item) * excItemTaxMult(item), 0)).toFixed(2)
   );
   const exchangeDifference = parseFloat((exchangeReplacementTotal - exchangeReturnedTotal).toFixed(2));
 
@@ -190,6 +210,20 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
       }, 100);
     }
   }, [isOpen, currentStep, scanMode]);
+
+  // Load the distinct list of categories actually used by products (for the manual
+  // "not in inventory" dropdown, so those lines report under a real category).
+  useEffect(() => {
+    if (!isOpen || currentStep !== 'exchange-scan' || exchangeCategories.length > 0) return;
+    (async () => {
+      const { data } = await supabase.from('products').select('category');
+      const cats = Array.from(
+        new Set((data || []).map((p: any) => (p.category || '').trim()).filter(Boolean))
+      ).sort((a, b) => a.localeCompare(b));
+      setExchangeCategories(cats);
+      if (cats.length > 0) setManualCategory(prev => prev || cats[0]);
+    })();
+  }, [isOpen, currentStep]);
 
   const loadTransactionByIdDirect = async (txId: string) => {
     setLoading(true);
@@ -416,6 +450,41 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
     return product.price ?? 0;
   };
 
+  // EXCHANGE: add a replacement line. Zero/negative-stock variant items route through the
+  // "Sell anyway" override modal (same behaviour as the main POS); everything else is added.
+  const addReplacementItem = (item: ExchangeCartItem) => {
+    if (!item.notInInventory && item.stock_quantity !== undefined && item.stock_quantity <= 0 && !item.oversold) {
+      setPendingExcOversellItem(item);
+      return;
+    }
+    setExchangeCartItems(prev => [...prev, item]);
+    setCurrentStep('exchange-confirm');
+  };
+
+  // EXCHANGE: add a manually-keyed "not in inventory" line (no product/variant record)
+  const addManualExchangeItem = () => {
+    const name = manualName.trim();
+    const price = parseFloat(manualPrice);
+    if (!name) { setManualError('Enter an item name'); return; }
+    if (isNaN(price) || price < 0) { setManualError('Enter a valid price'); return; }
+    if (!manualCategory) { setManualError('Choose a category'); return; }
+    setExchangeCartItems(prev => [
+      ...prev,
+      {
+        productName: name,
+        price,
+        category: manualCategory,
+        taxable: manualTaxable,
+        notInInventory: true,
+      },
+    ]);
+    setManualName('');
+    setManualPrice('');
+    setManualError('');
+    setShowAddManual(false);
+    setCurrentStep('exchange-confirm');
+  };
+
   // EXCHANGE: look up replacement item by barcode
   const lookupExchangeVariant = async () => {
     const barcode = exchangeScanInput.trim();
@@ -447,19 +516,15 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
       }
 
       const product = Array.isArray(variantData.products) ? variantData.products[0] : variantData.products;
-      setExchangeCartItems(prev => [
-        ...prev,
-        {
-          variantId: variantData.id,
-          productName: product?.name || 'Unknown',
-          size: variantData.size,
-          color: variantData.color,
-          price: getEffectivePrice(product || {}, variantData.color),
-          stock_quantity: variantData.stock_quantity,
-        },
-      ]);
+      addReplacementItem({
+        variantId: variantData.id,
+        productName: product?.name || 'Unknown',
+        size: variantData.size,
+        color: variantData.color,
+        price: getEffectivePrice(product || {}, variantData.color),
+        stock_quantity: variantData.stock_quantity,
+      });
       setExchangeScanInput('');
-      setCurrentStep('exchange-confirm');
     } catch (err) {
       setExchangeError(err instanceof Error ? err.message : 'Error looking up item');
     } finally {
@@ -487,20 +552,16 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
 
   // EXCHANGE: select replacement from search results
   const selectReplacementProduct = (product: any, variant: any) => {
-    setExchangeCartItems(prev => [
-      ...prev,
-      {
-        variantId: variant.id,
-        productName: product.name,
-        size: variant.size,
-        color: variant.color,
-        price: getEffectivePrice(product, variant.color),
-        stock_quantity: variant.stock_quantity,
-      },
-    ]);
+    addReplacementItem({
+      variantId: variant.id,
+      productName: product.name,
+      size: variant.size,
+      color: variant.color,
+      price: getEffectivePrice(product, variant.color),
+      stock_quantity: variant.stock_quantity,
+    });
     setSearchQuery('');
     setSearchResults([]);
-    setCurrentStep('exchange-confirm');
   };
 
   // EXCHANGE: customer search/create for walk-in store-credit remainder
@@ -617,8 +678,12 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
         }
       }
 
-      // STEP 3: Deduct inventory for all new items
+      // STEP 3: Deduct inventory for all new items.
+      // Manual "not in inventory" lines have no variant → no stock movement.
+      // Oversold lines deduct WITHOUT clamping, so stock goes negative and surfaces in
+      // Admin → Stock Errors (same behaviour as the main POS oversell override).
       for (const cartItem of exchangeCartItems) {
+        if (!cartItem.variantId) continue;
         const { data: varRow, error: fetchNewErr } = await supabase
           .from('product_variants')
           .select('stock_quantity')
@@ -626,9 +691,10 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
           .single();
         if (fetchNewErr) throw new Error(`Failed to fetch stock for ${cartItem.productName}: ` + fetchNewErr.message);
         if (varRow) {
+          const deducted = (varRow.stock_quantity || 0) - 1;
           const { error: deductErr } = await supabase
             .from('product_variants')
-            .update({ stock_quantity: Math.max(0, (varRow.stock_quantity || 0) - 1) })
+            .update({ stock_quantity: cartItem.oversold ? deducted : Math.max(0, deducted) })
             .eq('id', cartItem.variantId);
           if (deductErr) throw new Error(`Failed to deduct stock for ${cartItem.productName}: ` + deductErr.message);
           deductedVariantIds.push(cartItem.variantId);
@@ -692,6 +758,10 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
         originalPrice: item.discount ? item.price : undefined,
         discount: item.discount || undefined,
         variantId: item.variantId,
+        oversold: item.oversold || undefined,
+        notInInventory: item.notInInventory || undefined,
+        category: item.notInInventory ? item.category : undefined,
+        taxable: item.notInInventory ? (item.taxable !== false) : undefined,
       }));
       const newNetPreTax = parseFloat(
         (exchangeCartItems.reduce((s, item) => s + getExcItemEffectivePrice(item), 0) - returnedItemCreditValue).toFixed(2)
@@ -777,7 +847,13 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
     const netPreTax = parseFloat(
       (exchangeCartItems.reduce((s, item) => s + getExcItemEffectivePrice(item), 0) - returnedItemCreditValue).toFixed(2)
     );
-    const netTax = transaction.isTaxExempt ? 0 : parseFloat((netPreTax * 0.13).toFixed(2));
+    // Sum the tax portion per item so subtotal + hst == total even when a manual line is
+    // non-taxable or the replacement mix differs from the returned item's tax status.
+    const replacementTax = exchangeCartItems.reduce(
+      (s, item) => s + getExcItemEffectivePrice(item) * (excItemTaxMult(item) - 1), 0
+    );
+    const returnedTax = returnedItemCreditValue * (taxMult - 1);
+    const netTax = parseFloat((replacementTax - returnedTax).toFixed(2));
 
     const receiptItems = [
       {
@@ -787,7 +863,7 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
         size: exchangeFromItem.size,
       },
       ...exchangeCartItems.map(item => ({
-        name: `${item.productName} (Exchange)`,
+        name: `${item.productName} (Exchange)${item.notInInventory ? ' *NON-INV*' : ''}${item.oversold ? ' *OVERSOLD*' : ''}`,
         quantity: 1,
         price: getExcItemEffectivePrice(item),
         size: item.size,
@@ -1183,6 +1259,11 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
     setExcSCShowCreate(false);
     setExcSCNewName('');
     setExcSCNewPhone('');
+    setPendingExcOversellItem(null);
+    setShowAddManual(false);
+    setManualName('');
+    setManualPrice('');
+    setManualError('');
   };
 
   const handleClose = () => {
@@ -1697,29 +1778,33 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
 
                     {searchResults.length > 0 && (
                       <div className="mt-2 border border-gray-200 rounded-xl overflow-hidden max-h-64 overflow-y-auto">
-                        {searchResults.map((product: any) => {
-                          const inStockVariants = (product.product_variants || []).filter(
-                            (v: any) => v.stock_quantity > 0
-                          );
-                          if (inStockVariants.length === 0) return null;
-                          return inStockVariants.map((variant: any) => (
-                            <button
-                              key={variant.id}
-                              onClick={() => selectReplacementProduct(product, variant)}
-                              className="w-full flex items-center justify-between px-4 py-3 hover:bg-zinc-50 border-b border-gray-100 last:border-b-0 text-left transition"
-                            >
-                              <div>
-                                <p className="font-medium text-sm text-zinc-900">{product.name}</p>
-                                <p className="text-xs text-zinc-400">
-                                  Size: {variant.size}{variant.color ? ` · ${variant.color}` : ''} · Stock: {variant.stock_quantity}
-                                </p>
-                              </div>
-                              <span className="font-bold text-zinc-900 ml-4 flex-shrink-0">
-                                ${Number(product.price).toFixed(2)}
-                              </span>
-                            </button>
-                          ));
-                        })}
+                        {searchResults.flatMap((product: any) =>
+                          (product.product_variants || []).map((variant: any) => {
+                            const outOfStock = !(variant.stock_quantity > 0);
+                            return (
+                              <button
+                                key={variant.id}
+                                onClick={() => selectReplacementProduct(product, variant)}
+                                className="w-full flex items-center justify-between px-4 py-3 hover:bg-zinc-50 border-b border-gray-100 last:border-b-0 text-left transition"
+                              >
+                                <div>
+                                  <p className="font-medium text-sm text-zinc-900">{product.name}</p>
+                                  <p className="text-xs text-zinc-400">
+                                    Size: {variant.size}{variant.color ? ` · ${variant.color}` : ''} · Stock: {variant.stock_quantity ?? 0}
+                                    {outOfStock && (
+                                      <span className="ml-1.5 inline-block px-1.5 py-0.5 text-[8px] font-black uppercase tracking-widest bg-orange-100 text-orange-700 rounded align-middle">
+                                        0 stock · sell anyway
+                                      </span>
+                                    )}
+                                  </p>
+                                </div>
+                                <span className="font-bold text-zinc-900 ml-4 flex-shrink-0">
+                                  ${Number(product.price).toFixed(2)}
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
                       </div>
                     )}
 
@@ -1728,6 +1813,77 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
                     )}
                   </div>
                 )}
+
+                {/* Add item not in inventory */}
+                <div className="border-t border-gray-200 pt-3">
+                  {!showAddManual ? (
+                    <button
+                      onClick={() => { setShowAddManual(true); setManualError(''); }}
+                      className="w-full py-2 border-2 border-dashed border-amber-300 text-amber-700 rounded-lg text-sm font-medium hover:border-amber-500 hover:bg-amber-50 transition"
+                    >
+                      + Add item not in inventory
+                    </button>
+                  ) : (
+                    <div className="p-3 rounded-lg border border-amber-300 bg-amber-50/60 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-black uppercase tracking-wide text-amber-700">Item not in inventory</p>
+                        <button onClick={() => { setShowAddManual(false); setManualError(''); }} className="text-amber-700 hover:text-amber-900">
+                          <X size={16} />
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-amber-700/90 leading-snug">
+                        Creates a line with no stock movement. It prints on the receipt and is flagged in Admin → Stock Errors so it can be fixed later.
+                      </p>
+                      <input
+                        type="text"
+                        value={manualName}
+                        onChange={e => { setManualName(e.target.value); setManualError(''); }}
+                        placeholder="Item name"
+                        className="w-full px-3 py-2 border border-amber-300 rounded-lg bg-white text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-400 text-sm"
+                      />
+                      <div className="flex gap-2">
+                        <div className="flex items-center border border-amber-300 rounded-lg overflow-hidden bg-white">
+                          <span className="px-2.5 py-2 bg-amber-100 text-gray-600 text-sm font-bold">$</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={manualPrice}
+                            onChange={e => { setManualPrice(e.target.value); setManualError(''); }}
+                            placeholder="Price"
+                            className="w-24 px-2 py-2 text-sm text-zinc-900 focus:outline-none"
+                          />
+                        </div>
+                        <select
+                          value={manualCategory}
+                          onChange={e => { setManualCategory(e.target.value); setManualError(''); }}
+                          className="flex-1 px-3 py-2 border border-amber-300 rounded-lg bg-white text-zinc-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+                        >
+                          {exchangeCategories.length === 0 && <option value="">Loading categories…</option>}
+                          {exchangeCategories.map(cat => (
+                            <option key={cat} value={cat}>{cat}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <label className="flex items-center gap-2 text-sm text-zinc-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={manualTaxable}
+                          onChange={e => setManualTaxable(e.target.checked)}
+                          className="w-4 h-4 accent-amber-600"
+                        />
+                        Taxable (HST 13%)
+                      </label>
+                      {manualError && <p className="text-[11px] text-red-600 font-semibold">{manualError}</p>}
+                      <button
+                        onClick={addManualExchangeItem}
+                        className="w-full py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-sm font-bold uppercase tracking-widest transition"
+                      >
+                        Add to exchange
+                      </button>
+                    </div>
+                  )}
+                </div>
 
                 {exchangeError && (
                   <div className="p-4 bg-red-50 border border-red-200 rounded-lg flex items-center gap-3 text-red-700">
@@ -1780,19 +1936,30 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
                         <div key={idx} className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm">
                           <div className="flex items-start justify-between">
                             <div className="flex-1 min-w-0">
-                              <p className="font-bold text-gray-900">{item.productName}</p>
+                              <p className="font-bold text-gray-900 flex flex-wrap items-center gap-1.5">
+                                {item.productName}
+                                {item.oversold && (
+                                  <span className="inline-block px-1.5 py-0.5 text-[8px] font-black uppercase tracking-widest bg-orange-500 text-white rounded">Oversold</span>
+                                )}
+                                {item.notInInventory && (
+                                  <span className="inline-block px-1.5 py-0.5 text-[8px] font-black uppercase tracking-widest bg-amber-500 text-white rounded">Not in inventory</span>
+                                )}
+                              </p>
                               {item.size && <p className="text-gray-600">Size: {item.size}</p>}
+                              {item.notInInventory && (
+                                <p className="text-gray-500 text-xs">{item.category}{item.taxable === false ? ' · Non-taxable' : ''}</p>
+                              )}
 
                               {item.discount ? (
                                 <div className="mt-1 space-y-0.5">
-                                  <p className="text-gray-400 line-through text-xs">${(item.price * taxMult).toFixed(2)}</p>
+                                  <p className="text-gray-400 line-through text-xs">${(item.price * excItemTaxMult(item)).toFixed(2)}</p>
                                   <p className="text-yellow-600 text-[11px] font-semibold">
-                                    Discount: {fmtExcDiscountLabel(item.discount)} (−${(getExcItemDiscount(item) * taxMult).toFixed(2)})
+                                    Discount: {fmtExcDiscountLabel(item.discount)} (−${(getExcItemDiscount(item) * excItemTaxMult(item)).toFixed(2)})
                                   </p>
-                                  <p className="text-green-700 font-bold">${(getExcItemEffectivePrice(item) * taxMult).toFixed(2)} incl. tax</p>
+                                  <p className="text-green-700 font-bold">${(getExcItemEffectivePrice(item) * excItemTaxMult(item)).toFixed(2)} incl. tax</p>
                                 </div>
                               ) : (
-                                <p className="text-green-700 font-semibold mt-1">${(item.price * taxMult).toFixed(2)} incl. tax</p>
+                                <p className="text-green-700 font-semibold mt-1">${(item.price * excItemTaxMult(item)).toFixed(2)} incl. tax</p>
                               )}
 
                               <div className="flex items-center gap-2 mt-1.5">
@@ -2363,6 +2530,52 @@ export const ReturnsModal: React.FC<ReturnsModalProps> = ({
           </div>
         </motion.div>
       </div>
+
+      {/* Oversell override modal — mirrors the main POS "Sell anyway" flow */}
+      {pendingExcOversellItem && (
+        <div className="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-6">
+          <motion.div
+            initial={{ scale: 0.9, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0.9, opacity: 0 }}
+            className="w-full max-w-sm rounded-2xl shadow-2xl p-6 space-y-4 bg-white border border-zinc-200"
+          >
+            <div className="flex items-start gap-3">
+              <AlertCircle className="text-orange-500 shrink-0 mt-0.5" size={22} />
+              <div>
+                <p className="text-sm font-black uppercase tracking-wide text-zinc-900">Shows 0 in stock</p>
+                <p className="text-xs mt-1 text-zinc-500">
+                  {pendingExcOversellItem.productName}
+                  {pendingExcOversellItem.size ? ` – Size ${pendingExcOversellItem.size}` : ''}
+                  {pendingExcOversellItem.color ? ` / ${pendingExcOversellItem.color}` : ''}
+                </p>
+              </div>
+            </div>
+            <p className="text-xs leading-relaxed text-zinc-600">
+              The system shows this item as out of stock. Adding it to the exchange will record a negative inventory count that will appear in Admin → Stock Errors.
+            </p>
+            <div className="flex gap-3 pt-1">
+              <button
+                onClick={() => {
+                  setExchangeCartItems(prev => [...prev, { ...pendingExcOversellItem, oversold: true }]);
+                  setPendingExcOversellItem(null);
+                  setExchangeScanInput('');
+                  setCurrentStep('exchange-confirm');
+                }}
+                className="flex-1 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-black uppercase tracking-widest transition-colors"
+              >
+                Sell Anyway
+              </button>
+              <button
+                onClick={() => setPendingExcOversellItem(null)}
+                className="flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-colors bg-zinc-100 text-zinc-700 hover:bg-zinc-200"
+              >
+                Cancel
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
     </AnimatePresence>
   );
 };

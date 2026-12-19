@@ -362,6 +362,7 @@ const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({ tx, onC
                           <p className="font-bold text-zinc-900">
                             {item.name}
                             {item.oversold && <span className="ml-1.5 inline-block px-1.5 py-0.5 text-[8px] font-black uppercase tracking-widest bg-orange-500 text-white rounded align-middle">Oversold</span>}
+                            {item.notInInventory && <span className="ml-1.5 inline-block px-1.5 py-0.5 text-[8px] font-black uppercase tracking-widest bg-amber-500 text-white rounded align-middle">Not in inventory</span>}
                           </p>
                           {(item.size || item.ageGroup) && (
                             <p className="text-zinc-400">{item.ageGroup ? `${item.ageGroup} · ` : ''}Size {item.size}</p>

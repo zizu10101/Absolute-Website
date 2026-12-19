@@ -1,4 +1,5 @@
 import Barcode from 'react-barcode';
+import { getExchangePolicyLines } from './returnPolicy';
 
 export interface InvoiceCustomerInfo {
   firstName?: string;
@@ -317,7 +318,7 @@ export const generateInvoiceHTML = (data: InvoiceData, type: 'invoice' | 'estima
   <div class="footer">
     <p>Thank you for your business!</p>
     <p>Questions? Contact us at 905-593-3600 or visit torontosoccershop.com</p>
-    <p>Exchange or refund within 14 days of purchase with receipt.</p>
+    ${getExchangePolicyLines(new Date(data.createdAt)).map(line => `<p>${escapeHtml(line)}</p>`).join('\n    ')}
   </div>
 
 </body>

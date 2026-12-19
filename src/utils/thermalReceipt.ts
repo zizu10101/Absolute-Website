@@ -4,6 +4,8 @@
 // centered barcode, and a centered footer. Every generator below composes the same
 // building blocks so all receipt types stay visually consistent.
 
+import { getExchangePolicyLines } from './returnPolicy';
+
 const RECEIPT_LOGO = '/logo-black.png';
 const STORE_ADDRESS = '5600 Rose Cherry Place, Mississauga, ON L4Z 4B6';
 const STORE_PHONE = 'Tel: 905-593-3600';
@@ -16,12 +18,13 @@ const formatReceiptTime = (d: Date): string =>
 
 const money = (n: number): string => `$${n.toFixed(2)}`;
 
-const STANDARD_FOOTER = [
+// The thank-you lines plus the shared exchange policy (with the holiday line when the
+// transaction date is in-window). Keyed off the transaction's createdAt so reprints of an
+// old receipt reproduce the policy/holiday line exactly as it printed at the time of sale.
+const buildStandardFooterLines = (transactionDate: Date): string[] => [
   'Thank you for shopping with',
   'Absolute Soccer!',
-  'Exchange or refund within 14 days of purchase.',
-  'Items must be unworn or unused, in their',
-  'original packaging, and accompanied by a receipt.',
+  ...getExchangePolicyLines(transactionDate),
 ];
 
 const RECEIPT_STYLES = `
@@ -329,7 +332,7 @@ export const generateThermalReceiptHTML = (data: ReceiptData): string => {
     ${data.notes ? `<div class="divider"></div><div style="text-align:center;font-size:10px;color:#666;padding:4px 0;">${data.notes}</div>` : ''}
     <div class="divider"></div>
     ${buildBarcodeSection(ref)}
-    ${buildFooter(STANDARD_FOOTER)}
+    ${buildFooter(buildStandardFooterLines(data.createdAt))}
     ${data.copyLabel ? `<div class="copy-label">${data.copyLabel}</div>` : ''}
     ${data.showSignatureLine ? `<div class="signature-line">Signature: _______________</div>` : ''}
   `;
@@ -388,7 +391,7 @@ export const generateGiftReceiptHTML = (data: {
     ${buildFooter([
       'This is a gift receipt.',
       'No prices shown.',
-      'Exchange within 30 days with this receipt.',
+      ...getExchangePolicyLines(data.createdAt),
     ])}
   `;
 
@@ -517,7 +520,7 @@ export const generateLayawayReceiptHTML = (data: LayawayReceiptData): string => 
     </div>
     <div class="divider"></div>
     ${buildBarcodeSection(ref)}
-    ${buildFooter(['Deposits are non-refundable.', ...STANDARD_FOOTER])}
+    ${buildFooter(['Deposits are non-refundable.', ...buildStandardFooterLines(data.createdAt)])}
   `;
 
   return wrapReceiptDocument({
@@ -560,7 +563,7 @@ export const generatePayLaterReceiptHTML = (data: PayLaterReceiptData): string =
     </div>
     <div class="divider"></div>
     ${buildBarcodeSection(ref)}
-    ${buildFooter(['Payment due upon next visit.', ...STANDARD_FOOTER])}
+    ${buildFooter(['Payment due upon next visit.', ...buildStandardFooterLines(data.createdAt)])}
   `;
 
   return wrapReceiptDocument({
@@ -613,7 +616,7 @@ export const generateLayawayPaymentReceiptHTML = (data: LayawayPaymentReceiptDat
     <div class="divider"></div>
     ${buildBarcodeSection(ref)}
     ${data.isFullyPaid ? `<div class="footer-strong">Paid In Full</div>` : ''}
-    ${buildFooter(STANDARD_FOOTER)}
+    ${buildFooter(buildStandardFooterLines(data.createdAt))}
   `;
 
   return wrapReceiptDocument({

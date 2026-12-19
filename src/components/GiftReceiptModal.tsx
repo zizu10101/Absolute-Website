@@ -165,7 +165,7 @@ export const GiftReceiptModal: React.FC<GiftReceiptModalProps> = ({
                 <p className="font-semibold mb-1">Gift Receipt Details:</p>
                 <ul className="text-xs space-y-1 list-disc list-inside">
                   <li>No prices shown</li>
-                  <li>30-day exchange policy</li>
+                  <li>14-day exchange policy</li>
                   <li>Items only, no totals</li>
                 </ul>
               </div>
