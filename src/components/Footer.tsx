@@ -97,7 +97,18 @@ export function Footer() {
       </div>
 
       <div className="border-t border-zinc-800 mt-8 pt-6 text-center text-xs text-zinc-400">
-        &copy; 2026 Absolute Soccer Mississauga. All rights reserved.
+        <p>&copy; 2026 Absolute Soccer Mississauga. All rights reserved.</p>
+        <p className="mt-1">
+          Powered by{' '}
+          <a
+            href="https://edgedbs.com"
+            target="_blank"
+            rel="noopener"
+            className="hover:text-zinc-200 transition-colors"
+          >
+            EDGE
+          </a>
+        </p>
       </div>
     </footer>
   );
